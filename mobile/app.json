@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "GymSync AI",
+    "slug": "gymsync-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "backgroundColor": "#2563EB"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "ai.gymsync.app"
+    },
+    "android": {
+      "package": "ai.gymsync.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#2563EB"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ],
+    "scheme": "gymsync"
+  }
+}

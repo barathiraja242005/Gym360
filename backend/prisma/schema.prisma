@@ -1,0 +1,558 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Platform tables (no tenant_id) ────────────────────────────────────────
+
+model Tenant {
+  id        String    @id @default(uuid())
+  name      String
+  slug      String    @unique
+  isActive  Boolean   @default(true)
+  planTier  PlanTier  @default(STARTER)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  users              User[]
+  members            Member[]
+  trainers           Trainer[]
+  workoutPlans       WorkoutPlan[]
+  nutritionPlans     NutritionPlan[]
+  progressEntries    ProgressEntry[]
+  habits             Habit[]
+  rewards            Reward[]
+  payments           Payment[]
+  invoices           Invoice[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  gymProfile         GymProfile?
+  subscriptions      Subscription[]
+
+  @@map("tenants")
+}
+
+model SuperAdmin {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("super_admins")
+}
+
+// ─── Tenant-scoped tables ───────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  tenantId     String
+  email        String
+  phone        String?
+  firstName    String
+  lastName     String
+  role         Role
+  passwordHash String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+  member       Member?
+  trainer      Trainer?
+  auditLogs    AuditLog[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId, role])
+  @@index([tenantId, isActive])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model GymProfile {
+  id          String   @id @default(uuid())
+  tenantId    String   @unique
+  displayName String
+  address     String?
+  city        String?
+  state       String?
+  pincode     String?
+  gstNumber   String?
+  logoUrl     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("gym_profiles")
+}
+
+model Member {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  userId              String    @unique
+  trainerId           String?
+  membershipStartDate DateTime
+  membershipEndDate   DateTime?
+  isAtRisk            Boolean   @default(false)
+  atRiskReasons       String[]
+  atRiskComputedAt    DateTime?
+  pointsBalance       Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trainer        Trainer?        @relation(fields: [trainerId], references: [id])
+  workoutLogs    WorkoutLog[]
+  nutritionLogs  MealLog[]
+  progressEntries ProgressEntry[]
+  progressPhotos  ProgressPhoto[]
+  habitLogs      HabitLog[]
+  pointLedger    PointLedger[]
+  payments       Payment[]
+  notifications  Notification[]
+
+  @@index([tenantId, trainerId])
+  @@index([tenantId, isAtRisk])
+  @@index([tenantId, membershipEndDate])
+  @@map("members")
+}
+
+model Trainer {
+  id        String   @id @default(uuid())
+  tenantId  String
+  userId    String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  members      Member[]
+  workoutPlans WorkoutPlan[]
+  nutritionPlans NutritionPlan[]
+
+  @@index([tenantId, isActive])
+  @@map("trainers")
+}
+
+// ─── Workout ────────────────────────────────────────────────────────────────
+
+model Exercise {
+  id          String   @id @default(uuid())
+  tenantId    String?  // null = global default
+  name        String
+  muscleGroup String?
+  description String?
+  videoUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workoutPlanItems WorkoutPlanItem[]
+
+  @@index([tenantId])
+  @@map("exercises")
+}
+
+model WorkoutPlan {
+  id          String   @id @default(uuid())
+  tenantId    String
+  trainerId   String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  trainer     Trainer           @relation(fields: [trainerId], references: [id])
+  items       WorkoutPlanItem[]
+  assignments WorkoutAssignment[]
+  logs        WorkoutLog[]
+
+  @@index([tenantId, trainerId])
+  @@map("workout_plans")
+}
+
+model WorkoutPlanItem {
+  id            String  @id @default(uuid())
+  workoutPlanId String
+  exerciseId    String
+  order         Int
+  sets          Int
+  reps          Int
+  restSeconds   Int?
+  notes         String?
+
+  workoutPlan WorkoutPlan @relation(fields: [workoutPlanId], references: [id], onDelete: Cascade)
+  exercise    Exercise    @relation(fields: [exerciseId], references: [id])
+
+  @@index([workoutPlanId])
+  @@map("workout_plan_items")
+}
+
+model WorkoutAssignment {
+  id            String   @id @default(uuid())
+  tenantId      String
+  workoutPlanId String
+  memberId      String
+  assignedAt    DateTime @default(now())
+  isActive      Boolean  @default(true)
+
+  workoutPlan WorkoutPlan @relation(fields: [workoutPlanId], references: [id])
+
+  @@unique([workoutPlanId, memberId])
+  @@index([tenantId, memberId])
+  @@map("workout_assignments")
+}
+
+model WorkoutLog {
+  id            String   @id @default(uuid())
+  tenantId      String
+  memberId      String
+  workoutPlanId String
+  loggedAt      DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  member      Member         @relation(fields: [memberId], references: [id])
+  workoutPlan WorkoutPlan    @relation(fields: [workoutPlanId], references: [id])
+  exerciseLogs ExerciseLog[]
+
+  @@index([tenantId, memberId])
+  @@index([tenantId, loggedAt])
+  @@map("workout_logs")
+}
+
+model ExerciseLog {
+  id            String   @id @default(uuid())
+  workoutLogId  String
+  exerciseId    String
+  sets          Int
+  reps          Int
+  weightKg      Float?
+  completedAt   DateTime @default(now())
+
+  workoutLog WorkoutLog @relation(fields: [workoutLogId], references: [id], onDelete: Cascade)
+
+  @@index([workoutLogId])
+  @@map("exercise_logs")
+}
+
+// ─── Nutrition ──────────────────────────────────────────────────────────────
+
+model NutritionPlan {
+  id              String   @id @default(uuid())
+  tenantId        String
+  trainerId       String
+  memberId        String
+  targetCalories  Int
+  targetProteinG  Int
+  targetCarbsG    Int
+  targetFatG      Int
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  trainer Trainer  @relation(fields: [trainerId], references: [id])
+  meals   MealItem[]
+  logs    MealLog[]
+
+  @@index([tenantId, memberId])
+  @@map("nutrition_plans")
+}
+
+model MealItem {
+  id              String   @id @default(uuid())
+  nutritionPlanId String
+  name            String
+  calories        Int
+  proteinG        Float
+  carbsG          Float
+  fatG            Float
+  mealTime        String?
+
+  nutritionPlan NutritionPlan @relation(fields: [nutritionPlanId], references: [id], onDelete: Cascade)
+
+  @@index([nutritionPlanId])
+  @@map("meal_items")
+}
+
+model MealLog {
+  id              String   @id @default(uuid())
+  tenantId        String
+  memberId        String
+  nutritionPlanId String
+  calories        Int
+  proteinG        Float
+  carbsG          Float
+  fatG            Float
+  loggedAt        DateTime @default(now())
+
+  member        Member        @relation(fields: [memberId], references: [id])
+  nutritionPlan NutritionPlan @relation(fields: [nutritionPlanId], references: [id])
+
+  @@index([tenantId, memberId, loggedAt])
+  @@map("meal_logs")
+}
+
+// ─── Progress ───────────────────────────────────────────────────────────────
+
+model ProgressEntry {
+  id              String   @id @default(uuid())
+  tenantId        String
+  memberId        String
+  weightKg        Float?
+  bodyFatPercent  Float?
+  chestCm         Float?
+  waistCm         Float?
+  hipCm           Float?
+  loggedAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@index([tenantId, memberId, loggedAt])
+  @@map("progress_entries")
+}
+
+model ProgressPhoto {
+  id          String   @id @default(uuid())
+  tenantId    String
+  memberId    String
+  storageKey  String
+  takenAt     DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@index([tenantId, memberId])
+  @@map("progress_photos")
+}
+
+// ─── Habits & Rewards ───────────────────────────────────────────────────────
+
+model Habit {
+  id        String   @id @default(uuid())
+  tenantId  String
+  memberId  String
+  name      String
+  frequency String   @default("daily")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  habitLogs HabitLog[]
+
+  @@index([tenantId, memberId])
+  @@map("habits")
+}
+
+model HabitLog {
+  id        String   @id @default(uuid())
+  tenantId  String
+  habitId   String
+  memberId  String
+  loggedAt  DateTime @default(now())
+
+  habit  Habit  @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@index([tenantId, memberId, loggedAt])
+  @@map("habit_logs")
+}
+
+model Reward {
+  id          String   @id @default(uuid())
+  tenantId    String
+  name        String
+  description String?
+  pointCost   Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("rewards")
+}
+
+model PointLedger {
+  id          String   @id @default(uuid())
+  tenantId    String
+  memberId    String
+  delta       Int
+  reason      String
+  rewardId    String?
+  createdAt   DateTime @default(now())
+
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@index([tenantId, memberId])
+  @@map("point_ledger")
+}
+
+// ─── Payments & Billing ─────────────────────────────────────────────────────
+
+model Subscription {
+  id                    String    @id @default(uuid())
+  tenantId              String
+  memberId              String
+  razorpaySubscriptionId String?  @unique
+  status                String
+  planAmountPaise       Int
+  gstAmountPaise        Int
+  renewalDate           DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, memberId])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                  String    @id @default(uuid())
+  tenantId            String
+  memberId            String
+  amountPaise         Int
+  gstAmountPaise      Int
+  status              PaymentStatus @default(PENDING)
+  razorpayOrderId     String?   @unique
+  razorpayPaymentId   String?   @unique
+  razorpayEventId     String?   @unique // idempotency key
+  invoiceId           String?
+  paidAt              DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member  Member   @relation(fields: [memberId], references: [id])
+  invoice Invoice? @relation(fields: [invoiceId], references: [id])
+
+  @@index([tenantId, memberId])
+  @@index([tenantId, status])
+  @@map("payments")
+}
+
+model Invoice {
+  id           String   @id @default(uuid())
+  tenantId     String
+  invoiceNumber String  @unique
+  amountPaise  Int
+  gstAmountPaise Int
+  gstin        String?
+  pdfUrl       String?
+  issuedAt     DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([tenantId])
+  @@map("invoices")
+}
+
+// ─── Notifications ──────────────────────────────────────────────────────────
+
+model Notification {
+  id        String             @id @default(uuid())
+  tenantId  String
+  memberId  String
+  channel   NotificationChannel
+  template  String
+  payload   Json
+  status    NotificationStatus @default(PENDING)
+  sentAt    DateTime?
+  error     String?
+  createdAt DateTime           @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@index([tenantId, memberId])
+  @@index([tenantId, status])
+  @@map("notifications")
+}
+
+// ─── Audit ──────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  tenantId   String?  // null for super_admin actions
+  actorId    String?
+  action     String
+  entityType String?
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  actor  User?   @relation(fields: [actorId], references: [id])
+
+  @@index([tenantId, action])
+  @@index([tenantId, entityType, entityId])
+  @@map("audit_logs")
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  OWNER
+  MANAGER
+  TRAINER
+  MEMBER
+}
+
+enum PlanTier {
+  STARTER
+  GROWTH
+  PRO
+  ENTERPRISE
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum NotificationChannel {
+  WHATSAPP
+  FCM
+  SMS
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  OPTED_OUT
+}
